@@ -145,8 +145,8 @@ impl AppView {
                                 if let Some(view) = &this.webview {
                                     let _ = view.read(cx).raw().reload();
                                 }
-                                this.loading = true;
                                 this.info("正在刷新…", cx);
+                                this.loading = true;
                             },
                         )),
                     )
@@ -209,12 +209,16 @@ impl AppView {
                     .primary()
                     .large()
                     .rounded(px(9.))
-                    .icon(if draft {
+                    .icon(if self.pending_download.is_some() {
+                        Glyph::FolderOpen
+                    } else if draft {
                         Glyph::ArrowRight
                     } else {
                         Glyph::Download
                     })
-                    .label(if self.resolving.is_some() {
+                    .label(if self.pending_download.is_some() {
+                        "选择保存位置"
+                    } else if self.resolving.is_some() {
                         "识别中…"
                     } else if draft {
                         "打开链接"
@@ -239,7 +243,9 @@ impl AppView {
     }
 
     fn change_dir(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
-        let label = if self.dir.is_some() {
+        let label = if self.folder_problem.is_some() {
+            "重新选择"
+        } else if self.dir.is_some() {
             "更改目录"
         } else {
             "选择下载目录"
@@ -250,7 +256,7 @@ impl AppView {
             .label(label)
             .icon(Glyph::FolderCog)
             .disabled(self.picking || self.resolving.is_some() || self.closing)
-            .on_click(cx.listener(|this, _, _, cx| this.choose_directory(None, cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.choose_directory(cx)))
     }
 
     fn footer(&self, compact: bool, cx: &mut Context<Self>) -> Div {
@@ -315,26 +321,197 @@ impl AppView {
                         .on_click(cx.listener(|this, _, _, cx| this.open_directory(cx))),
                 )
             })
-            .when(self.dir.is_none() && !compact, |row| {
-                row.child(div().text_color(rgb(MUTED)).child("首次下载时选择保存位置"))
-            })
+            .when(
+                self.dir.is_none() && !compact && self.folder_problem.is_none(),
+                |row| row.child(div().text_color(rgb(MUTED)).child("首次下载时选择保存位置")),
+            )
             .child(self.change_dir("choose-directory", cx))
     }
 
-    fn settings_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let path = self
-            .dir
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "首次下载时，选择一个保存视频的文件夹。".into());
-        div().v_flex().id("preferences").flex_1().min_h_0().overflow_y_scroll()
-            .p_5().gap_4().text_size(px(13.)).line_height(px(22.)).text_color(rgb(SUB))
+    fn path_editor(&self, cx: &mut Context<Self>) -> Div {
+        let disabled = self.picking || self.closing || self.resolving.is_some();
+        div()
+            .h_flex()
+            .items_center()
+            .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            if let Some(view) = &this.webview {
+                                let _ = view.read(cx).raw().focus_parent();
+                            }
+                        }),
+                    )
+                    .child(
+                        Input::new(&self.path_input)
+                            .accessibility_id("path-input")
+                            .aria_label("下载文件夹路径")
+                            .cleanable(true),
+                    ),
+            )
+            .child(
+                Button::new("apply-path")
+                    .accessibility_id("apply-path")
+                    .label("应用")
+                    .disabled(disabled)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit_path(window, cx))),
+            )
+    }
+
+    fn folder_section(&self, cx: &mut Context<Self>) -> Div {
+        let disabled = self.picking || self.resolving.is_some() || self.closing;
+        let path_label = |path: &std::path::Path| {
+            div()
+                .text_size(px(13.))
+                .line_height(px(21.))
+                .text_color(rgb(INK))
+                .child(path.display().to_string().replace('\\', "\\\u{200b}"))
+        };
+        let mut section_body = div().v_flex().gap_3().flex_shrink_0();
+        if let Some(problem) = &self.folder_problem {
+            let pending = self.pending_download.is_some();
+            section_body = section_body
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(Glyph::CircleAlert, ALERT, 18.))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(15.))
+                                .text_color(rgb(ALERT))
+                                .child("无法使用这个位置"),
+                        ),
+                )
+                .child(path_label(&problem.path))
+                .child(div().text_color(rgb(ALERT)).child(problem.reason.clone()))
+                .when_some(self.pending_download.as_ref(), |body, request| {
+                    body.child(div().text_color(rgb(SUB)).child(format!(
+                        "待下载 · {}",
+                        if request.title.is_empty() {
+                            "抖音视频".to_string()
+                        } else {
+                            clip(&request.title, 32)
+                        }
+                    )))
+                });
+            if let Some(alt) = &problem.alternative {
+                let current = self.dir.as_deref() == Some(alt.as_path());
+                let location = alt.clone();
+                section_body = section_body
+                    .child(rule())
+                    .child(section(
+                        Glyph::FolderOpen,
+                        if current {
+                            "已设置的保存位置"
+                        } else {
+                            "建议保存到"
+                        },
+                    ))
+                    .child(path_label(alt))
+                    .child(
+                        Button::new("use-alternative")
+                            .accessibility_id("use-alternative")
+                            .primary()
+                            .large()
+                            .icon(Glyph::Check)
+                            .disabled(disabled)
+                            .label(if pending {
+                                "使用此位置并继续下载"
+                            } else {
+                                "使用此位置"
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.use_directory(location.clone(), !current, true, cx);
+                            })),
+                    );
+            }
+            return section_body
+                .child(self.path_editor(cx))
+                .child(
+                    div()
+                        .h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(self.change_dir("settings-directory", cx))
+                        .child(
+                            Button::new("cancel-location")
+                                .accessibility_id("cancel-location")
+                                .ghost()
+                                .disabled(self.picking)
+                                .label(if pending { "取消下载" } else { "取消" })
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.dismiss_folder_problem(cx)),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_color(rgb(MUTED))
+                        .text_size(px(12.))
+                        .line_height(px(20.))
+                        .child(
+                            "确认前不会更改原目录。可重新选择其他文件夹，或在系统允许写入后重试。",
+                        ),
+                );
+        }
+
+        let local = crate::settings::app_downloads(&self.data);
+        section_body
             .child(section(Glyph::FolderOpen, "下载位置"))
-            .child(div().text_color(rgb(INK)).child(path.replace('\\', "\\\u{200b}")))
-            .child(div().h_flex().gap_2().child(self.change_dir("settings-directory", cx))
-                .when(self.dir.is_some(), |row| row.child(Button::new("show-dir").ghost()
-                    .icon(Glyph::FolderOpen).label("打开").on_click(cx.listener(|this, _, _, cx| this.open_directory(cx))))))
-            .when(crate::settings::download_override().is_some(), |body| body.child("下次启动时，环境变量指定的目录优先。"))
+            .when_some(self.dir.as_ref(), |body, dir| body.child(path_label(dir)))
+            .when(self.dir.is_none(), |body| {
+                body.child("首次下载时会询问保存位置，也可以现在选择。")
+            })
+            .when_some(self.preference_error.clone(), |body, reason| {
+                body.child(div().text_color(rgb(ALERT)).child(reason))
+            })
+            .child(self.path_editor(cx))
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .child(self.change_dir("settings-directory", cx))
+                    .when(self.dir.is_some(), |row| {
+                        row.child(
+                            Button::new("show-dir")
+                                .ghost()
+                                .icon(Glyph::FolderOpen)
+                                .label("打开")
+                                .on_click(cx.listener(|this, _, _, cx| this.open_directory(cx))),
+                        )
+                    }),
+            )
+            .when(self.dir.as_ref() != Some(&local), |body| {
+                body.child(
+                    Button::new("use-app-directory")
+                        .accessibility_id("use-app-directory")
+                        .label("使用应用下载目录")
+                        .icon(Glyph::FolderOpen)
+                        .disabled(disabled)
+                        .tooltip(local.display().to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.use_directory(local.clone(), true, true, cx);
+                        })),
+                )
+            })
+            .when(crate::settings::download_override().is_some(), |body| {
+                body.child("下次启动时，环境变量指定的目录优先。")
+            })
+    }
+
+    fn settings_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div().v_flex().id(if self.folder_problem.is_some() { "location-recovery" } else { "preferences" })
+            .flex_1().min_h_0().overflow_y_scroll()
+            .p_5().gap_4().text_size(px(13.)).line_height(px(22.)).text_color(rgb(SUB))
+            .child(self.folder_section(cx))
             .child(rule())
             .child(section(Glyph::ShieldCheck, "抖音账号"))
             .child("在网页右上角登录、切换或退出账号。登录状态保存在本机，过期后需要重新登录。")
@@ -430,7 +607,12 @@ impl AppView {
             State::Failed(_) | State::Cancelled => Button::new(("retry", id))
                 .icon(Glyph::RotateCcw)
                 .label("重试")
-                .disabled(self.picking || self.resolving.is_some() || self.closing)
+                .disabled(
+                    self.picking
+                        || self.pending_download.is_some()
+                        || self.resolving.is_some()
+                        || self.closing,
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(request) = this.queue.job_mut(id).map(|job| job.request.clone()) {
                         this.prepare_download(request, cx);
@@ -456,6 +638,38 @@ impl AppView {
                         .text_color(rgb(MUTED))
                         .text_size(px(12.))
                         .child(job.dir.display().to_string()),
+                )
+                .when_some(
+                    match &job.state {
+                        State::Saved(file) => Some(file.path.clone()),
+                        _ => None,
+                    },
+                    |row, path| {
+                        row.child(
+                            Button::new(("copy-file", id))
+                                .ghost()
+                                .small()
+                                .accessibility_id(format!("copy-file-{id}"))
+                                .icon(Glyph::Copy)
+                                .label("复制文件")
+                                .tooltip("复制视频文件，可在资源管理器中粘贴")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if !path.is_file() {
+                                        this.warn("文件可能已被移动或删除", cx);
+                                    } else if crate::file_copy::copy(&path).is_ok() {
+                                        this.info(
+                                            "已复制视频文件，打开目标文件夹后按 Ctrl + V 粘贴",
+                                            cx,
+                                        );
+                                    } else {
+                                        this.warn(
+                                            "剪贴板暂不可用，请用「定位文件」在资源管理器中复制",
+                                            cx,
+                                        );
+                                    }
+                                })),
+                        )
+                    },
                 )
                 .child(action.ghost().small()),
         )
@@ -611,7 +825,11 @@ impl Render for AppView {
                 cx.stop_propagation();
                 this.focus_address(window, cx);
             } else if key.key == "escape" {
-                if this.editing || this.address.focus_handle(cx).is_focused(window) {
+                if this.path_input.focus_handle(cx).is_focused(window) {
+                    this.path_input
+                        .update(cx, |s, cx| s.set_value("", window, cx));
+                    window.blur(cx);
+                } else if this.editing || this.address.focus_handle(cx).is_focused(window) {
                     this.sync_address(window, cx);
                     window.blur(cx);
                     if let Some(view) = &this.webview {

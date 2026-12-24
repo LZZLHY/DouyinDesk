@@ -8,13 +8,15 @@ DouyinDesk © 2026 LZZLHY 与贡献者。项目源码按 GNU General Public Lice
 
 DouyinDesk 参考了上游通过分享链接保存作品、优先选择高画质文件的使用方式。桌面界面、浏览器交互和下载流程由本仓库的 Rust 与 JavaScript 实现。构建和运行均不调用 DouK 的 Python 程序，仓库也不包含其安装包、用户配置或二进制文件。本项目独立维护，原作者未参与本版本维护，不为本版本提供支持或担保。
 
-2026-12-25 的 0.2.0 版本在原有 DouyinDesk 桌面原型上增加地址栏、持久化目录、下载队列和许可查看入口，调整了作品识别、下载校验及文件写入方式。该版本采用与上述参考项目相同的 GPL 第 3 版，并保留第三方组件各自的许可。
+2026-12-25 的 0.2.0 版本在原有 DouyinDesk 桌面原型上增加地址栏、持久化目录、下载队列和许可查看入口，调整了作品识别、下载校验及文件写入方式。0.2.1 同日改进了 Windows 文件夹选择、路径输入、写入检测和任务恢复。项目采用与上述参考项目相同的 GPL 第 3 版，并保留第三方组件各自的许可。
 
 ## 构建使用的主要项目
 
 | 项目与锁定版本 | 用途 | 上游许可 |
 | --- | --- | --- |
 | [GPUI](https://github.com/zed-industries/gpui) 0.3.0 | 窗口、绘制、事件及系统对话框 | Apache-2.0 |
+| [windows-rs](https://github.com/microsoft/windows-rs) 0.62.2 | Windows Shell 原生文件夹选择器、文件剪贴板及 COM 接口 | MIT 或 Apache-2.0 |
+| [raw-window-handle](https://github.com/rust-windowing/raw-window-handle) 0.6.2 | 将文件夹选择器与主窗口关联 | MIT、Apache-2.0 或 Zlib |
 | [GPUI Kit](https://github.com/longbridge/gpui-kit) 1.1.0，含 gpui-base、gpui-component、gpui-kit-assets 和 gpui-webview | 桌面控件、图标资源与网页子窗口 | Apache-2.0，图标另见下文 |
 | [Wry](https://github.com/tauri-apps/wry) 0.57.4 | WebView2 嵌入、网页通信与持久化上下文 | Apache-2.0 或 MIT |
 | [webview2-rs](https://github.com/wravery/webview2-rs) 0.39.1 | WebView2 COM 绑定 | MIT，SDK 加载器另见下文 |

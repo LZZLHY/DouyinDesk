@@ -89,12 +89,129 @@ pub fn download_override() -> Option<PathBuf> {
     env_dir(DOWNLOAD_VAR).map(|path| std::path::absolute(&path).unwrap_or(path))
 }
 
-// Never truncate a pre-existing file, or recreate a disappeared removable drive.
-pub fn check_directory(dir: &Path) -> io::Result<()> {
-    if !dir.is_absolute() || !dir.is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "文件夹不存在"));
+// The download worker and directory check use exactly the same filename pattern and
+// access flags. No read permission, temporary-file attribute or dot-file is required.
+pub fn part_file(dir: &Path) -> io::Result<NamedTempFile> {
+    // tempfile wraps io::Error in its own path error and loses raw_os_error().
+    // Capture the last OS code inside the exclusive-create callback.
+    let mut code = None;
+    let result = tempfile::Builder::new()
+        .prefix("DouyinDesk-")
+        .suffix(".part")
+        .rand_bytes(12)
+        .make_in(dir, |path| {
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(path)
+                .inspect_err(|e| code = e.raw_os_error())
+        });
+    result.map_err(|error| code.map(io::Error::from_raw_os_error).unwrap_or(error))
+}
+
+fn check_directory(dir: &Path) -> io::Result<()> {
+    if !dir.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "需要完整的文件夹路径",
+        ));
     }
-    NamedTempFile::new_in(dir)?.close()
+    if !fs::metadata(dir)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "选择的路径不是文件夹",
+        ));
+    }
+    let mut part = part_file(dir)?;
+    part.write_all(b"DouyinDesk")?;
+    part.flush()?;
+    part.close()
+}
+
+pub fn describe_error(error: &io::Error) -> String {
+    let code = error.raw_os_error();
+    let reason = match (code, error.kind()) {
+        (Some(5), _) | (_, io::ErrorKind::PermissionDenied) => "Windows 拒绝此应用写入",
+        (Some(2 | 3 | 15 | 21 | 53 | 67), _) | (_, io::ErrorKind::NotFound) => {
+            "文件夹不存在或设备未连接"
+        }
+        (Some(19), _) | (_, io::ErrorKind::ReadOnlyFilesystem) => "磁盘受写保护",
+        (Some(32 | 33), _) => "文件被其他程序占用",
+        (Some(39 | 112), _) | (_, io::ErrorKind::StorageFull) => "磁盘剩余空间不足",
+        (Some(206), _) => "路径过长，请选择较短的路径",
+        (_, io::ErrorKind::NotADirectory) => "所选路径不是文件夹",
+        (_, io::ErrorKind::InvalidInput) => "文件夹路径无效",
+        _ => return error.to_string(),
+    };
+    code.map_or_else(|| reason.into(), |n| format!("{reason}（错误 {n}）"))
+}
+
+#[derive(Debug)]
+pub struct FolderProblem {
+    pub path: PathBuf,
+    pub reason: String,
+    pub alternative: Option<PathBuf>,
+}
+
+pub fn app_downloads(data: &Path) -> PathBuf {
+    env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.join("downloads")))
+        .unwrap_or_else(|| data.join("Downloads"))
+}
+
+pub fn pasted_path(value: &str) -> Result<PathBuf, &'static str> {
+    let value = value.trim();
+    let path = value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or(value);
+    if !Path::new(path).is_absolute() || path.chars().any(char::is_control) {
+        return Err("请粘贴已有文件夹的完整路径，例如 D:\\视频");
+    }
+    if path.starts_with(r"\\.\") || path.starts_with(r"\\?\") {
+        return Err("请使用常规的文件夹路径");
+    }
+    std::path::absolute(path).map_err(|_| "无法识别这个文件夹路径")
+}
+
+// This never creates missing directories during startup or while testing a saved path.
+// Only create a new directory after the user explicitly picks an app-provided location.
+pub fn validate_destination(
+    path: &Path,
+    create: bool,
+    current: Option<&Path>,
+    data: &Path,
+) -> Result<(), FolderProblem> {
+    let check = |p: &Path| -> io::Result<()> {
+        if create && p.is_absolute() && !p.try_exists()? {
+            fs::create_dir(p)?;
+        }
+        check_directory(p)
+    };
+    check(path).map_err(|err| {
+        let alternative = current
+            .into_iter()
+            .map(Path::to_path_buf)
+            .chain([app_downloads(data), data.join("Downloads")])
+            .find(|alt| {
+                if alt == path {
+                    return false;
+                }
+                match alt.try_exists() {
+                    Ok(true) => check_directory(alt).is_ok(),
+                    Ok(false) if Some(alt.as_path()) != current => alt
+                        .parent()
+                        .is_some_and(|parent| check_directory(parent).is_ok()),
+                    _ => false,
+                }
+            });
+        FolderProblem {
+            path: path.to_path_buf(),
+            reason: describe_error(&err),
+            alternative,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -139,5 +256,52 @@ mod tests {
             fs::write(data.path().join("settings.json"), bad).unwrap();
             assert!(Settings::load(data.path()).is_err());
         }
+    }
+
+    #[test]
+    fn paths_from_explorer_and_access_errors() {
+        let dir = crate::test_dir();
+        let quoted = format!("  \"{}\" ", dir.path().display());
+        assert_eq!(pasted_path(&quoted).unwrap(), dir.path());
+        assert!(pasted_path("relative").is_err());
+        assert!(pasted_path("").is_err());
+        assert!(pasted_path(r"\\.\PhysicalDrive0").is_err());
+        assert!(describe_error(&io::Error::from_raw_os_error(5)).contains("错误 5"));
+        assert!(describe_error(&io::Error::from_raw_os_error(112)).contains("空间不足"));
+    }
+
+    #[test]
+    fn failed_selection_keeps_existing_settings_and_suggests_previous_directory() {
+        let data = crate::test_dir();
+        let good = data.path().join("自定义 存放位置");
+        let bad = data.path().join("missing");
+        validate_destination(&good, true, None, data.path()).unwrap();
+        let prefs = Settings {
+            download_dir: Some(good.clone()),
+        };
+        prefs.save(data.path()).unwrap();
+        let problem = validate_destination(&bad, false, Some(&good), data.path()).unwrap_err();
+        assert_eq!(problem.alternative.as_deref(), Some(good.as_path()));
+        assert_eq!(problem.path, bad);
+        assert!(!bad.exists());
+        assert_eq!(Settings::load(data.path()).unwrap(), prefs);
+        assert_eq!(fs::read_dir(&good).unwrap().count(), 0);
+        fs::write(&bad, "user file").unwrap();
+        let problem = validate_destination(&bad, false, Some(&good), data.path()).unwrap_err();
+        assert!(problem.reason.contains("不是文件夹"));
+        assert_eq!(fs::read_to_string(&bad).unwrap(), "user file");
+    }
+
+    #[test]
+    fn real_download_file_is_exclusive_and_removed_on_cancel() {
+        let dir = crate::test_dir();
+        let mut a = part_file(dir.path()).unwrap();
+        let b = part_file(dir.path()).unwrap();
+        assert_ne!(a.path(), b.path());
+        assert_eq!(a.path().extension().unwrap(), "part");
+        a.write_all(b"1234ftypisom").unwrap();
+        drop(a);
+        drop(b);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod download;
+mod file_copy;
 mod navigation;
+mod picker;
 mod queue;
 mod settings;
 mod ui;
@@ -121,6 +123,10 @@ struct AppView {
     startup_error: Option<String>,
     data: PathBuf,
     dir: Option<PathBuf>,
+    folder_problem: Option<settings::FolderProblem>,
+    pending_download: Option<DownloadRequest>,
+    preference_error: Option<String>,
+    path_input: Entity<InputState>,
     address: Entity<InputState>,
     current: String,
     editing: bool,
@@ -129,6 +135,7 @@ struct AppView {
     status: String,
     warning: bool,
     picking: bool,
+    picker_owner: picker::Owner,
     resolving: Option<u64>,
     counter: u64,
     queue: Queue,
@@ -260,6 +267,22 @@ impl AppView {
         )
         .detach();
 
+        let path_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("粘贴已有文件夹的完整路径")
+                .validate(|s, _| s.len() <= 32_767)
+        });
+        cx.subscribe_in(
+            &path_input,
+            window,
+            |this, input, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => this.submit_path(window, cx),
+                InputEvent::Focus => input.update(cx, |s, cx| s.select_all(window, cx)),
+                _ => {}
+            },
+        )
+        .detach();
+
         let inbox = cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = rx.recv().await {
                 if this
@@ -284,6 +307,10 @@ impl AppView {
             startup_error,
             data,
             dir,
+            folder_problem: None,
+            pending_download: None,
+            preference_error: None,
+            path_input,
             address,
             current: HOME.into(),
             editing: false,
@@ -292,6 +319,7 @@ impl AppView {
             status,
             warning,
             picking: false,
+            picker_owner: picker::Owner::new(window),
             resolving: None,
             counter: 0,
             queue: Queue::default(),
@@ -302,6 +330,9 @@ impl AppView {
     }
 
     fn can_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.picker_owner.showing() {
+            return false;
+        }
         if self.queue.active() == 0 {
             return true;
         }
@@ -338,6 +369,8 @@ impl AppView {
     }
 
     fn info(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        // Late WebView load events must not replace folder or completion messages.
+        self.loading = false;
         self.status = message.into();
         self.warning = false;
         cx.notify();
@@ -394,11 +427,16 @@ impl AppView {
         self.sync_address(window, cx);
         window.blur(cx);
         let _ = view.read(cx).raw().focus();
-        self.loading = true;
         self.info("正在打开链接…", cx);
+        self.loading = true;
     }
 
     fn request_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_download.is_some() {
+            self.panel = Some(Panel::Settings);
+            cx.notify();
+            return;
+        }
         if self.editing && !self.address.read(cx).value().is_empty() {
             self.submit(window, cx);
             if !self.editing {
@@ -517,82 +555,146 @@ impl AppView {
     }
 
     fn prepare_download(&mut self, request: DownloadRequest, cx: &mut Context<Self>) {
-        if self.picking || self.closing {
+        if self.picking || self.closing || self.pending_download.is_some() {
             return;
         }
-        let Some(dir) = self.dir.clone() else {
-            self.choose_directory(Some(request), cx);
+        self.pending_download = Some(request);
+        if let Some(dir) = self.dir.clone() {
+            self.use_directory(dir, false, false, cx);
+        } else {
+            self.choose_directory(cx);
+        }
+    }
+
+    fn submit_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picking || self.closing || self.resolving.is_some() {
             return;
-        };
+        }
+        let text = self.path_input.read(cx).value();
+        match settings::pasted_path(&text) {
+            Ok(path) => {
+                self.path_input
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                window.blur(cx);
+                self.use_directory(path, false, true, cx);
+            }
+            Err(error) => self.warn(error, cx),
+        }
+    }
+
+    fn dismiss_folder_problem(&mut self, cx: &mut Context<Self>) {
+        if self.picking {
+            return;
+        }
+        self.folder_problem = None;
+        let cancelled = self.pending_download.take().is_some();
+        self.info(
+            if cancelled {
+                "已取消此次下载，未更改目录"
+            } else {
+                "未更改下载目录"
+            },
+            cx,
+        );
+    }
+
+    fn choose_directory(&mut self, cx: &mut Context<Self>) {
+        if self.picking || self.closing || self.resolving.is_some() {
+            return;
+        }
         self.picking = true;
+        let picker = self.picker_owner.open(
+            self.dir.clone(),
+            settings::app_downloads(&self.data),
+            self.pending_download.is_some(),
+        );
+        cx.notify();
         cx.spawn(async move |this, cx| {
-            let ok = smol::unblock(move || settings::check_directory(&dir).is_ok()).await;
+            let result = picker
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err("无法打开目录选择器，请直接粘贴文件夹路径".into()));
             let _ = this.update(cx, |this, cx| {
                 this.picking = false;
-                if ok {
-                    this.enqueue(request, cx);
-                } else {
-                    this.warn("原下载目录不可用，请重新选择", cx);
-                    this.choose_directory(Some(request), cx);
+                this.picker_owner.finished();
+                match result {
+                    Ok(Some(path)) => this.use_directory(path, false, true, cx),
+                    Ok(None) => this.dismiss_folder_problem(cx),
+                    Err(reason) => {
+                        this.folder_problem = Some(settings::FolderProblem {
+                            path: PathBuf::new(),
+                            reason: reason.clone(),
+                            alternative: Some(settings::app_downloads(&this.data)),
+                        });
+                        this.panel = Some(Panel::Settings);
+                        this.warn(reason, cx);
+                    }
                 }
             });
         })
         .detach();
     }
 
-    fn choose_directory(&mut self, pending: Option<DownloadRequest>, cx: &mut Context<Self>) {
+    fn use_directory(
+        &mut self,
+        dir: PathBuf,
+        create: bool,
+        remember: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.picking || self.closing || self.resolving.is_some() {
             return;
         }
-        self.picking = true;
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(
-                if pending.is_some() {
-                    "选择文件夹并下载"
-                } else {
-                    "设为下载目录"
-                }
-                .into(),
-            ),
-        });
         let data = self.data.clone();
-        cx.notify();
+        let current = self.dir.clone();
+        self.picking = true;
+        self.info("正在检查保存位置…", cx);
         cx.spawn(async move |this, cx| {
-            let result = match picker.await {
-                Ok(Ok(Some(mut paths))) if paths.len() == 1 => {
-                    let dir = paths.remove(0);
-                    smol::unblock(move || {
-                        settings::check_directory(&dir)
-                            .map_err(|_| "该文件夹不可写，请选择其他目录")?;
-                        Settings {
-                            download_dir: Some(dir.clone()),
-                        }
-                        .save(&data)
-                        .map_err(|_| "无法保存目录设置，请检查应用数据目录权限")?;
-                        Ok(Some(dir))
+            let result = smol::unblock(move || {
+                settings::validate_destination(&dir, create, current.as_deref(), &data)?;
+                // A failure in the profile directory must not discard a usable
+                // video directory or the user's already-resolved video.
+                let error = if remember {
+                    Settings {
+                        download_dir: Some(dir.clone()),
+                    }
+                    .save(&data)
+                    .err()
+                    .map(|e| {
+                        format!(
+                            "本次可用，但未能记住此位置。设置文件写入失败 · {}",
+                            settings::describe_error(&e)
+                        )
                     })
-                    .await
-                }
-                Ok(Ok(_)) => Ok(None),
-                _ => Err("无法打开系统文件夹选择器，请重试"),
-            };
+                } else {
+                    None
+                };
+                Ok::<_, settings::FolderProblem>((dir, error))
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
                 this.picking = false;
                 match result {
-                    Ok(Some(dir)) => {
+                    Ok((dir, error)) => {
                         this.dir = Some(dir);
-                        if let Some(request) = pending {
+                        this.folder_problem = None;
+                        if remember {
+                            this.preference_error = error;
+                        }
+                        if let Some(request) = this.pending_download.take() {
                             this.enqueue(request, cx);
                         } else {
                             this.info("已更新下载目录", cx);
                         }
+                        if let Some(reason) = this.preference_error.clone() {
+                            this.warn(reason, cx);
+                        }
                     }
-                    Ok(None) if pending.is_some() => this.info("已取消此次下载，未更改目录", cx),
-                    Ok(None) => this.info("未更改下载目录", cx),
-                    Err(message) => this.warn(message, cx),
+                    Err(problem) => {
+                        this.warn(format!("{}，请重新选择保存位置", problem.reason), cx);
+                        this.folder_problem = Some(problem);
+                        this.panel = Some(Panel::Settings);
+                    }
                 }
             });
         })
@@ -615,7 +717,7 @@ impl AppView {
 
     fn open_directory(&mut self, cx: &mut Context<Self>) {
         let Some(path) = &self.dir else {
-            self.choose_directory(None, cx);
+            self.choose_directory(cx);
             return;
         };
         if !path.is_dir() || open::that_detached(path).is_err() {

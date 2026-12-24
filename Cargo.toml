@@ -1,6 +1,6 @@
 [package]
 name = "douyin-desk"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "抖音原画下载器：在 GPUI 窗口中浏览抖音，并一键保存当前视频的最高画质版本"
 license = "GPL-3.0-only"
@@ -26,6 +26,10 @@ tempfile = "3"
 ureq = "2"
 url = "2"
 wry = "0.57.3"
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Ole", "Win32_UI_Shell"] }
 
 [profile.release]
 codegen-units = 16

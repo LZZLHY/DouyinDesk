@@ -86,11 +86,9 @@ impl Worker {
                         continue;
                     }
                 };
-                let mut part = tempfile::Builder::new()
-                    .prefix(".douyin-")
-                    .suffix(".part")
-                    .tempfile_in(dir)
-                    .map_err(|e| format!("无法创建文件，请检查下载目录或空间（{e}）"))?;
+                let mut part = crate::settings::part_file(dir).map_err(|e| {
+                    format!("创建下载文件失败 · {}", crate::settings::describe_error(&e))
+                })?;
                 let quality = quality_label(candidate);
                 match self.stream(response, &mut part, &quality) {
                     Err(TransferError::Remote(err)) => {
@@ -101,8 +99,9 @@ impl Worker {
                     Ok(()) => {}
                 }
                 self.check_cancelled()?;
-                let path = publish(part, dir, &file_stem(request))
-                    .map_err(|e| format!("保存失败，请检查目录和文件名（{e}）"))?;
+                let path = publish(part, dir, &file_stem(request)).map_err(|e| {
+                    format!("保存文件失败 · {}", crate::settings::describe_error(&e))
+                })?;
                 return Ok(Saved { path, quality });
             }
         }
@@ -444,14 +443,14 @@ mod tests {
                 .parse::<ureq::Response>().unwrap()
         };
         for (body, expected) in [("html", 4), ("1234xxxx5678", 12), ("1234ftypabcd", 16)] {
-            let mut part = NamedTempFile::new_in(dir.path()).unwrap();
+            let mut part = crate::settings::part_file(dir.path()).unwrap();
             assert!(worker
                 .stream(response(body, expected), &mut part, "")
                 .is_err());
         }
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
         std::fs::write(dir.path().join("test.mp4"), b"old").unwrap();
-        let mut part = NamedTempFile::new_in(dir.path()).unwrap();
+        let mut part = crate::settings::part_file(dir.path()).unwrap();
         let body = "1234ftypisom12345678";
         assert!(worker
             .stream(response(body, body.len()), &mut part, "")

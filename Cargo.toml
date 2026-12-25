@@ -1,6 +1,6 @@
 [package]
 name = "douyin-desk"
-version = "0.2.2"
+version = "0.3.2"
 edition = "2021"
 description = "抖音原画下载器：在 GPUI 窗口中浏览抖音，并一键保存当前视频的最高画质版本"
 license = "GPL-3.0-only"
@@ -15,16 +15,19 @@ path = "src/main.rs"
 name = "package"
 path = "tools/package.rs"
 
-[dev-dependencies]
-sha2 = "0.11.3"
+[features]
+# Local layout tests use a disposable profile. The distributable has no fixture switch.
+ui-fixtures = []
 
 [build-dependencies]
 winresource = "0.1"
 
 [dependencies]
+sha2 = "0.11.3"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 dirs = "6"
 gpui-kit = "1.1.0"
-gpui-webview = { version = "1.1.0", features = ["inspector"] }
+gpui-webview = "1.1.0"
 open = "5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -36,7 +39,8 @@ wry = "0.57.3"
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-windows = { version = "0.62.2", features = ["Win32_Security", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Ole", "Win32_UI_Shell"] }
+webview2-com = "0.39.1"
+windows = { version = "0.62.2", features = ["Win32_Security", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Ole", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm"] }
 
 [profile.release]
 codegen-units = 16

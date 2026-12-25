@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; background: #111318; color: #eef9fa; font: 16px "Microsoft YaHei UI"; }
+  main { position: relative; margin: 3vh auto; width: min(92vw, 165vh); border-radius: 12px; overflow: hidden; }
+  video { width: 100%; aspect-ratio: 16 / 9; display: block; background: #165350; }
+  header,section,footer { position: absolute; left: 3%; }
+  header { top: 5%; font-size: 14px; color: #a9e6d9; }
+  section { bottom: 16%; }
+  h1 { font-size: 21px; margin: 10px 0; font-weight: 500; }
+  footer { bottom: 6%; width: 94%; font-variant-numeric: tabular-nums; border-top: 3px solid #ceeae580; padding-top: 14px; }
+  #status { float: right; color: #b4dfd9; }
+</style>
+<main data-e2e="feed-active-video">
+  <header>DouyinDesk　/　推荐页离线测试</header>
+  <div><div><video muted playsinline></video></div></div>
+  <section><span>本地测试画面</span><h1>当前视频已暂停</h1></section>
+  <footer><span id="clock">正在载入样片…</span><span id="status">本地 WebView2</span></footer>
+</main>
+<div data-e2e="feed-video" data-e2e-vid="900003" hidden><video muted></video></div>
+<script>
+  const card = document.querySelector('main');
+  const video = card.querySelector('video');
+  const clock = document.querySelector('#clock');
+  const time = n => String(Math.floor(n / 60)).padStart(2,'0') + ':' + String(n % 60).padStart(2,'0');
+  video.onloadedmetadata = () => { video.currentTime = 9; };
+  video.onseeked = () => {
+    clock.textContent = time(video.currentTime) + ' / ' + time(video.duration);
+    document.querySelector('#status').textContent = video.paused && video.src.startsWith('blob:') ?
+      'Blob 播放器 · 预加载 1 条' : '未进入测试状态';
+  };
+  fetch('/offline/sample.mp4').then(r=>r.blob()).then(blob=>{ video.src=URL.createObjectURL(blob); });
+  fetch('/aweme/v1/web/tab/feed/').then(r=>r.json()).then(feed=>{
+    if (feed.card) card.__reactProps$local = {awemeInfo:feed.card};
+    setTimeout(()=>card.setAttribute('data-e2e-vid','900004'), 350);
+  });
+</script>

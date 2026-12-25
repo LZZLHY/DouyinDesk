@@ -56,6 +56,14 @@ pub fn data_dir() -> io::Result<PathBuf> {
     if let Some(path) = env_dir(DATA_VAR) {
         return prepare_profile(path);
     }
+    if env::args_os().skip(1).any(|arg| arg == "--portable") {
+        let exe = env::current_exe()?;
+        return prepare_profile(
+            exe.parent()
+                .ok_or_else(|| io::Error::other("无法定位便携数据目录"))?
+                .join("DouyinDeskPortable"),
+        );
+    }
     let standard = dirs::data_local_dir().map(|p| p.join("DouyinDesk"));
     let portable = env::current_exe()
         .ok()
@@ -90,7 +98,7 @@ pub fn download_override() -> Option<PathBuf> {
 }
 
 // The download worker and directory check use exactly the same filename pattern and
-// access flags. No read permission, temporary-file attribute or dot-file is required.
+// access flags. The MP4 preflight reuses this handle for bounded index reads.
 pub fn part_file(dir: &Path) -> io::Result<NamedTempFile> {
     // tempfile wraps io::Error in its own path error and loses raw_os_error().
     // Capture the last OS code inside the exclusive-create callback.
@@ -102,6 +110,7 @@ pub fn part_file(dir: &Path) -> io::Result<NamedTempFile> {
         .make_in(dir, |path| {
             fs::OpenOptions::new()
                 .create_new(true)
+                .read(true)
                 .write(true)
                 .open(path)
                 .inspect_err(|e| code = e.raw_os_error())

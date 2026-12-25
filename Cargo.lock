@@ -1478,11 +1478,12 @@ dependencies = [
 
 [[package]]
 name = "douyin-desk"
-version = "0.2.2"
+version = "0.3.2"
 dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
  "gpui-webview",
+ "image",
  "open",
  "raw-window-handle",
  "serde",
@@ -1492,6 +1493,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "url",
+ "webview2-com",
  "windows 0.62.2",
  "winresource",
  "wry",

@@ -22,14 +22,15 @@
   <a href="https://github.com/LZZLHY/DouyinDesk/issues">问题反馈</a>
 </p>
 
+> [**v0.3.2 发行说明**](https://github.com/LZZLHY/DouyinDesk/releases/tag/v0.3.2) · 支持直接保存推荐页中的当前作品，默认窗口加宽至 1600 × 900。
+
 ## 保存第一个视频
 
 在 **Windows 10 / 11 x64** 上双击 [DouyinDesk.exe](https://github.com/LZZLHY/DouyinDesk/releases/latest/download/DouyinDesk.exe) 即可运行。网页功能需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，无需另装 Python、Node.js 或 FFmpeg。
 
-<img src="assets/readme/toolbar.png" width="100%" alt="DouyinDesk 实际工具栏，从左到右依次为地址栏、下载当前视频、下载列表和设置">
 
 1. **打开作品。** 按 <kbd>Ctrl</kbd> + <kbd>L</kbd> 选中地址栏，粘贴抖音链接或整段分享文案，按 <kbd>Enter</kbd> 打开。
-2. **确认视频。** 等作品开始播放，点击 **下载当前视频**。若按钮显示 **打开链接**，先点它进入作品页。
+2. **确认视频。** 在推荐页停在要保存的作品上，核对底栏标题，点击 **下载当前视频**。视频暂停时也可以操作。若按钮显示 **打开链接**，先点它进入作品页。
 3. **选择文件夹。** DouyinDesk 会记住首次选择的位置。保存完成后，点 **下载列表 → 定位文件** 查看视频。
 
 > 仅下载自己发布或已获授权的作品。请遵守平台规则，尊重作者的版权和隐私。
@@ -40,18 +41,27 @@
 | --- | --- |
 | 系统下载目录 | 进入 **设置与账号 → 使用系统下载目录**。即使下载文件夹已移到其他盘，也会跟随系统设置。 |
 | 自选文件夹 | 点击底部的 **更改目录**，或在设置里粘贴已有文件夹的完整路径。已排队和下载中的任务仍用原目录。 |
-| 管理队列 | 在 **下载列表** 查看速度、取消任务或重试。最多同时下载 **3** 个，含排队最多 **12** 个。 |
+| 指定画质 | 点下载按钮右侧的箭头，或按 **Ctrl + Shift + D**。点选整行即可下载该规格。 |
+| 导入作品 | 打开 **下载列表 → 导入**，粘贴链接、分享文案或拖入 UTF-8 TXT。预览并去重后再点导入。 |
+| 管理任务 | 按 **Ctrl + J** 搜索、筛选、暂停、继续、取消或重试。等待项可调到队首。点信息图标查看路径和媒体规格。 |
+| 文件命名 | 在 **设置与账号 → 文件** 选择预设或追加字段。查看预览后按 **Enter** 或点 **应用模板**。可按作者分目录。 |
+| 图集与附加内容 | 图集按顺序放入独立文件夹。封面、文案 TXT 和作品信息 JSON 可单独保存或随作品保存。 |
 | 复制视频 | 点击 **复制文件**，在资源管理器中打开目标文件夹，按 <kbd>Ctrl</kbd> + <kbd>V</kbd>。 |
 
-**“原画”能保存到什么画质？** DouyinDesk 优先选择网页提供的高分辨率、高码率 MP4，直接保存，不二次转码。平台可能只提供转码版本，成片不一定与上传源文件相同。程序跳过标记为 DASH 的纯视频流，不合并独立音轨。
+**“原画”指什么？** 默认优先选择网页提供的高分辨率、高帧率完整 MP4，直接保存，无需转码。平台可能只提供转码文件。程序跳过已标记的纯视频 DASH，不合并独立音轨。保存前检查容器索引、样本范围、轨道、编码、时长和分辨率。结构检查无法代替逐帧解码。
+
+**如果首选资源不可用会怎样？** 自动选择时，程序会尝试其他来源，实际画质下降时会提示。可在下载设置中禁止自动降低分辨率或帧率，或改用兼容优先、节省空间和每次询问。手动点选某一规格时，会核对能验证的分辨率、帧率和编码。
 
 <details>
 <summary><strong>支持的链接、文件命名与队列限制</strong></summary>
 
 - 支持抖音作品页、带 `modal_id` 的链接、`v.douyin.com` 短链和含链接的分享文案。地址栏右侧的剪贴板按钮可以粘贴并打开链接。按 <kbd>Esc</kbd> 可放弃地址栏编辑。
-- 仅支持可正常播放的视频作品，暂不支持图文、直播、付费内容、批量采集或自动追更。
+- 可保存正常访问的视频和每组最多 60 张的图集。不支持直播、付费内容、账号采集或自动追更。
 - 单个视频上限为 **8 GiB**。程序会检查 MP4 文件头，服务器提供文件长度时也会核对长度。文件通常命名为 `作者 - 标题 [作品ID].mp4`，重名时自动编号，保留已有文件。
-- 正在下载或排队的作品不会重复添加。列表最多保留本次运行的 30 条记录，退出后清空。**清除记录** 会保留磁盘文件和未完成的任务。取消操作会在当前网络读写返回后清理临时文件。
+- 一次最多导入 **100** 个不同的作品链接，文本上限 256 KiB。遇到验证或限流时暂停。程序使用当前网页依次打开链接，退出后不保留未处理的链接。
+- 并行数可设为 1～5，默认 3。传输中、排队和已暂停任务共占 12 个位置。队列满时暂缓打开后续链接，空出位置后继续。
+- 下载列表最多保留 300 条任务。重复保存前检查本地文件大小，图集还会检查图片序号和合计大小。已移走的文件可以重新下载。同名文件自动编号。移除记录会保留已保存的文件。
+- 默认保留未完成任务。重启后点击继续，会重新识别原作品。服务器支持分段传输，且强 ETag、资源和已写入的内容均能核对时，视频可从断点续传。其余情况从头下载。图集按顺序核对已完成图片，链接变化时可能需要重下。取消会清理任务持有的临时文件。
 
 </details>
 
@@ -76,6 +86,7 @@ Get-FileHash .\DouyinDesk.exe -Algorithm SHA256
 默认数据目录为 `%LOCALAPPDATA%\DouyinDesk`。如果已有程序旁的 `DouyinDeskData` 备用配置，且默认目录没有旧配置，程序会继续使用备用配置。
 
 - `settings.json` 只记录下载目录。`WebView2\` 可能包含登录 Cookie、缓存和浏览记录。
+- `library-v1.json` 存放偏好和下载记录，`checkpoints` 存放恢复信息。记录可能含标题、作者和本机路径。可在 **通用** 中关闭下载历史，在 **下载** 中关闭退出保留。使用 `DouyinDesk.exe --portable` 可在程序旁创建独立的 `DouyinDeskPortable` 配置。
 - 桌面工具栏仅在你主动粘贴时读取剪贴板。点击 **复制文件** 会把所选文件放入剪贴板。
 - 不要分享整个数据目录。反馈问题时请隐去登录二维码、Cookie、带签名的媒体链接和个人路径。
 
@@ -84,9 +95,13 @@ Get-FileHash .\DouyinDesk.exe -Algorithm SHA256
 <details>
 <summary><strong>无法识别视频、下载失败或文件无法播放怎么办？</strong></summary>
 
-先打开单个作品并确认能正常播放，再点 **下载当前视频**。如果媒体地址已过期，请刷新网页后重新下载。部分视频使用 HEVC 编码，需要支持该格式的播放器。
+推荐页的网址通常不会随视频切换。底栏显示 **已定位当前作品** 时，点击下载会打开同一条作品的详情，核对编号后继续原操作。若画面正在切换、编号冲突或无法确认当前作品，程序会停止。等画面停稳后再试，也可把作品的分享链接粘贴到地址栏。
 
-如果问题持续，请在 [Issues](https://github.com/LZZLHY/DouyinDesk/issues) 中提供 Windows 版本、DouyinDesk 版本、链接类型、复现步骤和错误提示原文。
+如果媒体地址已过期，请刷新网页后重新下载。部分视频使用 HEVC 编码，需要支持该格式的播放器。
+
+若网页中断，可点 **恢复网页**，已经加入队列的下载仍由本机独立处理。反复黑屏或闪退时，可在 **设置与账号 → 通用** 启用 **网页兼容模式**，关闭所有窗口再打开。也可用 `DouyinDesk.exe --software-rendering` 单次启动。该模式只向 WebView2 请求软件渲染，可能增加播放视频时的 CPU 占用。默认模式保持不变。
+
+如果问题持续，请在设置与账号中的关于与诊断复制脱敏报告，再在 [Issues](https://github.com/LZZLHY/DouyinDesk/issues) 中提供 Windows 版本、DouyinDesk 版本、链接类型、复现步骤和错误提示原文。
 
 </details>
 
@@ -124,7 +139,7 @@ cd DouyinDesk
 | `DOUYIN_DESK_DOWNLOAD_DIR` | 指定启动时的下载目录，优先于已保存的设置。 |
 | `DOUYIN_DESK_CDP_PORT` | 启用网页调试接口，默认关闭。仅在隔离的测试配置中使用。 |
 
-已有 MSVC 开发终端时也可以直接构建。0.2.2 使用 Rust 1.101.0 构建。
+已有 MSVC 开发终端时也可以直接构建。0.3.2 使用 Rust 1.101.0 构建。项目提供 Windows 离线回归测试，覆盖网页识别、MP4 轨道、断点续传、文件命名、历史记录、图集和发行打包。
 
 ```powershell
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-static"
@@ -136,7 +151,7 @@ cargo run --example package --release --locked --target x86_64-pc-windows-msvc
 
 ```powershell
 cargo fmt --check
-.\build.bat clippy --release --locked --all-targets -- -D warnings
+.\build.bat clippy --release --locked --all-targets --all-features -- -D warnings
 .\build.bat test --release --locked --all-targets
 node --test tests/inject.cjs
 python tools/notices.py --check
@@ -150,7 +165,7 @@ $exe = (Resolve-Path .\DouyinDesk.exe).Path
 (Start-Process -FilePath $exe -ArgumentList '--check-download-dir "D:\My Videos"' -Wait -PassThru -WindowStyle Hidden).ExitCode
 ```
 
-第一项返回 0 表示中完整性，20 表示低于中完整性，21 表示无法读取，22 表示高于普通权限。第二项测试临时文件的创建、写入、改名和清理，成功返回 0。
+第一项返回 0 表示中完整性，20 表示低于中完整性，21 表示无法读取，22 表示高于普通权限。第二项测试临时文件的创建、写入、改名和清理，成功返回 0。 可用 `--check-video "D:\My Videos\sample.mp4"` 检查已有 MP4 的结构。返回 0 表示通过，30 表示结构无效或不支持，31 表示无法读取。
 
 </details>
 
@@ -158,4 +173,4 @@ $exe = (Resolve-Path .\DouyinDesk.exe).Path
 
 感谢 [JoeanAmier 和 DouK-Downloader V5.8 贡献者](https://github.com/JoeanAmier/TikTokDownloader/releases/tag/5.8)。DouyinDesk 参考了该项目的分享链接下载与高画质选择体验，独立维护 Rust 桌面实现，不捆绑或调用其 Python 程序。项目与抖音、字节跳动及上游作者无官方隶属关系。
 
-本项目按 [GNU GPL v3.0](LICENSE) 开源，不提供担保。GPUI、GPUI Kit、Wry、WebView2、Lucide、ureq 等组件遵循各自的许可。详见[第三方项目与署名](THIRD_PARTY_NOTICES.md)及[完整依赖和许可文本](THIRD_PARTY_LICENSES.txt)。应用内也可通过 **设置与账号 → 开源许可** 离线查看。
+本项目按 [GNU GPL v3.0](LICENSE) 开源，不提供担保。GPUI、GPUI Kit、Wry、WebView2、Lucide、ureq 等组件遵循各自的许可。详见[第三方项目与署名](THIRD_PARTY_NOTICES.md)及[完整依赖和许可文本](THIRD_PARTY_LICENSES.txt)。应用内也可通过 **设置与账号 → 关于与诊断 → 开源许可** 离线查看。

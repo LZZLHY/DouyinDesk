@@ -113,3 +113,123 @@ mod tests {
         }
     }
 }
+
+pub fn work_id(value: &str) -> Option<String> {
+    let url = web_url(value)?;
+    let query = |name: &str| {
+        url.query_pairs()
+            .find_map(|(k, v)| (k == name && valid_id(&v)).then(|| v.into_owned()))
+    };
+    query("modal_id")
+        .or_else(|| {
+            let path = url.path().trim_end_matches('/');
+            ["/video/", "/note/", "/share/video/"]
+                .into_iter()
+                .find_map(|prefix| {
+                    let id = path.strip_prefix(prefix)?;
+                    valid_id(id).then(|| id.to_owned())
+                })
+        })
+        .or_else(|| query("vid"))
+}
+pub fn multiple_links(text: &str) -> bool {
+    if text.len() > 256 * 1024 {
+        return true;
+    }
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices("douyin.com").nth(1).is_some()
+        || lower.match_indices("://").nth(1).is_some()
+}
+pub const MAX_IMPORT: usize = 100;
+#[derive(Default, Debug)]
+pub struct LinkReview {
+    pub links: Vec<String>,
+    pub repeated: usize,
+    pub rejected: usize,
+}
+pub fn work_links(value: &str) -> Result<Vec<String>, &'static str> {
+    review_links(value).map(|r| r.links)
+}
+pub fn review_links(value: &str) -> Result<LinkReview, &'static str> {
+    if value.len() > 256 * 1024 {
+        return Err("请导入不超过 256 KB 的链接文本");
+    }
+    let mut out = LinkReview::default();
+    let mut seen = std::collections::HashSet::new();
+    for token in value
+        .split(|ch: char| ch.is_whitespace() || "，。？！；【】《》“”‘’（）<>\"'、｜".contains(ch))
+    {
+        let lower = token.to_ascii_lowercase();
+        if token.is_empty() || !(lower.contains("douyin.com") || lower.contains("://")) {
+            continue;
+        }
+        let Ok(url) = parse_address(token) else {
+            out.rejected += 1;
+            continue;
+        };
+        let Some(parsed) = web_url(&url) else {
+            out.rejected += 1;
+            continue;
+        };
+        let key = if let Some(id) = work_id(&url).filter(|id| id != "0") {
+            id
+        } else if parsed.host_str() == Some("v.douyin.com")
+            && parsed.path().trim_matches('/').len() >= 2
+        {
+            parsed.path().to_owned()
+        } else {
+            out.rejected += 1;
+            continue;
+        };
+        if seen.insert(key) {
+            out.links.push(url);
+        } else {
+            out.repeated += 1;
+        }
+        if out.links.len() > MAX_IMPORT {
+            return Err("每次最多识别 100 个不同作品，请分批导入");
+        }
+    }
+    if out.links.is_empty() {
+        Err("没有找到作品链接，请粘贴视频、图文或抖音分享短链")
+    } else {
+        Ok(out)
+    }
+}
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    #[test]
+    fn import_only_explicit_works_and_deduplicate() {
+        let links=work_links("分享 https://v.douyin.com/abc/。 https://www.douyin.com/video/222?share=1\nhttps://www.douyin.com/?modal_id=222\nhttps://www.douyin.com/note/333").unwrap();
+        assert_eq!(links.len(), 3);
+        assert_eq!(work_id(&links[2]).as_deref(), Some("333"));
+        for v in [
+            "https://example.net/",
+            "https://douyin.com/",
+            "https://www.douyin.com/user/123",
+            "https://bad-douyin.com/video/111",
+        ] {
+            assert!(work_links(v).is_err());
+        }
+        assert!(work_links(
+            &(1..=MAX_IMPORT + 1)
+                .map(|n| format!("https://www.douyin.com/video/{n}\n"))
+                .collect::<String>()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn review_counts_duplicates_shortlinks_and_unrelated_urls() {
+        let r=review_links(" https://www.douyin.com/video/123?from=user \nhttps://www.douyin.com/?modal_id=123 https://www.douyin.com/note/124 https://v.douyin.com/qq/ https://v.douyin.com/qq/ https://example.org/other https://www.douyin.com/user/333").unwrap();
+        assert_eq!(r.links.len(), 3);
+        assert_eq!(r.repeated, 2);
+        assert_eq!(r.rejected, 2);
+        let hundred = (1..=100)
+            .map(|i| format!("https://www.douyin.com/video/{i}\n"))
+            .collect::<String>();
+        assert_eq!(review_links(&hundred).unwrap().links.len(), 100);
+        assert!(review_links(&(hundred + "https://www.douyin.com/video/101")).is_err());
+    }
+}

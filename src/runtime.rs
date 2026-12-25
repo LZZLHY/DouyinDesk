@@ -78,6 +78,22 @@ pub fn diagnostic(mut args: impl Iterator<Item = OsString>) -> Option<i32> {
             status(integrity_rid())
         });
     }
+    if mode == "--check-video" {
+        let Some(path) = args.next() else {
+            return Some(2);
+        };
+        let path = Path::new(&path);
+        if args.next().is_some() || !path.is_absolute() {
+            return Some(2);
+        }
+        return Some(
+            match std::fs::File::open(path).and_then(|mut f| crate::media::inspect(&mut f)) {
+                Ok(Ok(_)) => 0,
+                Ok(Err(_)) => 30,
+                Err(_) => 31,
+            },
+        );
+    }
     if mode != "--check-download-dir" {
         return None;
     }
@@ -111,6 +127,8 @@ mod tests {
     #[test]
     fn invalid_check_arguments_never_start_the_app() {
         for args in [
+            vec!["--check-video"],
+            vec!["--check-video", "relative"],
             vec!["--check-download-dir"],
             vec!["--check-download-dir", "relative"],
             vec!["--check-integrity", "extra"],

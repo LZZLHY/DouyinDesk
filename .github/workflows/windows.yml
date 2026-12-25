@@ -1,0 +1,46 @@
+name: Windows checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare Rust tooling
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          cargo fetch --locked --target x86_64-pc-windows-msvc
+      - name: Check page recognition without a login
+        run: node --test tests/inject.cjs
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Run Clippy on the application and local test harness
+        run: .\build.bat clippy --release --locked --target x86_64-pc-windows-msvc --all-targets --all-features -- -D warnings
+      - name: Run offline media, recovery, queue and packaging tests
+        run: .\build.bat test --release --locked --all-targets --target x86_64-pc-windows-msvc
+      - name: Check third-party notices
+        run: python tools/notices.py --check
+      - name: Build the normal application without test fixtures
+        run: .\build.bat build --release --locked --bin DouyinDesk --target x86_64-pc-windows-msvc

@@ -6,6 +6,10 @@
 
 **Windows 10/11 x64** · **GPL-3.0-only** · **0.2.2** · [源码构建](#从源码构建) · [第三方项目与许可](THIRD_PARTY_NOTICES.md)
 
+**[下载 Windows x64 单文件版](https://github.com/LZZLHY/DouyinDesk/releases/latest/download/DouyinDesk.exe)** · [发行说明](https://github.com/LZZLHY/DouyinDesk/releases/latest) · [SHA-256 校验文件](https://github.com/LZZLHY/DouyinDesk/releases/latest/download/DouyinDesk.exe.sha256)
+
+下载后双击 `DouyinDesk.exe` 即可使用。当前版本未进行 Windows 代码签名，可用 PowerShell 运行 `Get-FileHash .\DouyinDesk.exe -Algorithm SHA256`，与同一版本的校验文件核对。网页功能需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+
 ## 使用
 
 1. 启动 `DouyinDesk.exe`。需要登录时，在网页中使用抖音提供的登录方式。登录状态由本机 WebView2 配置保存，平台要求重新验证时按页面提示操作。

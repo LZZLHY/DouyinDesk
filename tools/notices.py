@@ -10,7 +10,11 @@ OUT = ROOT / "THIRD_PARTY_LICENSES.txt"
 
 
 def cargo(*args):
-    return subprocess.check_output(["cargo", *args, "--locked"], cwd=ROOT, encoding="utf-8")
+    # CI forces color for human-readable logs. Escape sequences in cargo tree
+    # would turn the same package into multiple distinct lookup keys.
+    return subprocess.check_output(
+        ["cargo", *args, "--locked", "--color", "never"], cwd=ROOT, encoding="utf-8"
+    )
 
 
 def read(path):

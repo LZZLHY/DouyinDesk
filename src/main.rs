@@ -5,6 +5,7 @@ mod file_copy;
 mod navigation;
 mod picker;
 mod queue;
+mod runtime;
 mod settings;
 mod ui;
 
@@ -123,6 +124,7 @@ struct AppView {
     startup_error: Option<String>,
     data: PathBuf,
     dir: Option<PathBuf>,
+    system_downloads: Option<PathBuf>,
     folder_problem: Option<settings::FolderProblem>,
     pending_download: Option<DownloadRequest>,
     preference_error: Option<String>,
@@ -221,6 +223,10 @@ impl AppView {
         });
         let mut status = "正在打开抖音…".to_string();
         let mut warning = false;
+        if runtime::low() {
+            status = runtime::LOW_MESSAGE.to_owned();
+            warning = true;
+        }
         let mut dir = None;
         let (mut webview, mut context) = (None, None);
         if startup_error.is_none() {
@@ -307,6 +313,7 @@ impl AppView {
             startup_error,
             data,
             dir,
+            system_downloads: dirs::download_dir(),
             folder_problem: None,
             pending_download: None,
             preference_error: None,
@@ -749,6 +756,9 @@ fn debug_port() -> Option<u16> {
 }
 
 fn main() {
+    if let Some(code) = runtime::diagnostic(std::env::args_os().skip(1)) {
+        std::process::exit(code);
+    }
     #[cfg(target_os = "windows")]
     {
         // WebView2 is a native child of the GPUI window.

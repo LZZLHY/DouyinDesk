@@ -4,7 +4,7 @@
 
 在 Windows 上打开抖音网页，登录、浏览，再把有权保存的当前视频下载到自己选择的文件夹。桌面界面和下载引擎使用 Rust，网页由系统的 WebView2 显示。
 
-**Windows 10/11 x64** · **GPL-3.0-only** · **0.2.1** · [源码构建](#从源码构建) · [第三方项目与许可](THIRD_PARTY_NOTICES.md)
+**Windows 10/11 x64** · **GPL-3.0-only** · **0.2.2** · [源码构建](#从源码构建) · [第三方项目与许可](THIRD_PARTY_NOTICES.md)
 
 ## 使用
 
@@ -25,8 +25,9 @@
 
 ## 选择保存位置
 
-在 **设置与账号** 中可通过 Windows 文件夹选择器更改位置，或直接粘贴现有文件夹的完整路径后按 **Enter**。从资源管理器复制的带引号路径也可以使用。选择器会优先打开上次的目录，然后尝试程序旁已有的 `downloads` 和系统下载目录。
+在 **设置与账号** 中点击 **使用系统下载目录**，可直接选择 Windows 为当前用户设置的下载文件夹，包括已移到其他盘的位置。当前已使用该位置时按钮会隐藏。也可打开文件夹选择器或粘贴已有文件夹的完整路径并按 **Enter**。资源管理器复制的带引号路径也可以使用。
 
+- 如有 **低完整性** 提示，请从构建结束时显示的独立发行目录启动 EXE。Windows 会限制低完整性进程写入普通用户目录，参见[微软的完整性控制说明](https://learn.microsoft.com/zh-cn/windows/win32/secauthz/mandatory-integrity-control)。无需调整下载目录权限或以管理员身份启动。
 - 如遇到 **Windows 拒绝此应用写入（错误 5）**，请核对面板中的实际路径。你可以重新选择、直接输入其他路径，或确认建议位置。选择 **使用此位置并继续下载** 会接着保存刚才的视频，无需重新识别。
 - 想把文件放到另一个位置时，打开下载列表，点击 **复制文件**，然后在资源管理器中打开目标文件夹，按 **Ctrl + V**。这是系统文件复制操作，只会在你点击时更新剪贴板。
 - 只有在你确认位置且程序实际写入检查通过后才会更新目录。无法写入设置文件时，当前会话仍可下载，程序会提示位置未能记住。不会自行修改 Windows 文件夹权限。
@@ -48,13 +49,21 @@ cd DouyinDesk
 .\build.bat
 ```
 
-脚本通过 Visual Studio Installer 的 `vswhere` 查找编译环境，使用锁定依赖和静态 C 运行库构建。产物在 `target\x86_64-pc-windows-msvc\release\DouyinDesk.exe`。只需复制该 EXE，无需另装 DouK、Python、Node.js、FFmpeg 或在旁边放置前端资源。
+请在普通权限终端中构建。脚本通过 Visual Studio Installer 的 `vswhere` 查找编译环境，使用锁定依赖和静态 C 运行库构建。完成后输出已验证的 EXE 路径及 SHA-256。只需分发 EXE，无需另装 DouK、Python、Node.js、FFmpeg 或在旁边放置前端资源。
 
-已有 MSVC 开发终端时也可以直接构建。
+| 路径 | 默认位置 | 可选的环境变量 |
+| --- | --- | --- |
+| 发行文件 | `%LOCALAPPDATA%\DouyinDeskBuilds\0.2.2\` | `DOUYIN_DESK_RELEASE_DIR` |
+| 无参数构建的编译缓存 | `%LOCALAPPDATA%\DouyinDeskBuilds\target\` | `CARGO_TARGET_DIR` |
+
+发行目录应独立于源码和编译缓存，并由当前用户控制。[Rust 打包工具](tools/package.rs) 会验证复制前后的 SHA-256，以及候选文件和最终文件启动时的实际进程完整性。自检失败时请根据提示更换输出位置。只允许更新具有匹配校验文件的旧版本。脚本不修改文件或目录权限。
+
+已有 MSVC 开发终端时，也可在普通用户目录中直接构建并打包。
 
 ```powershell
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-static"
-cargo build --release --locked --target x86_64-pc-windows-msvc
+cargo build --bin DouyinDesk --release --locked --target x86_64-pc-windows-msvc
+cargo run --example package --release --locked --target x86_64-pc-windows-msvc
 ```
 
 ### 开发检查
@@ -62,12 +71,22 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 ```powershell
 cargo fmt --check
 .\build.bat clippy --release --locked --all-targets -- -D warnings
-.\build.bat test --release --locked
+.\build.bat test --release --locked --all-targets
 node --test tests/inject.cjs
 python tools/notices.py --check
 ```
 
 Node.js 仅用于运行离线网页脚本测试。Python 仅用于生成和检查第三方清单，使用标准库。变更依赖后运行 `python tools/notices.py`，再检查新增组件的许可和版权声明。
+
+正式 EXE 可在不启动网页和不加载登录数据的情况下执行以下两项诊断。Windows 图形程序应等待进程结束后读取退出码。
+
+```powershell
+$exe = Join-Path $env:LOCALAPPDATA 'DouyinDeskBuilds\0.2.2\DouyinDesk.exe'
+(Start-Process -FilePath $exe -ArgumentList '--check-integrity' -Wait -PassThru -WindowStyle Hidden).ExitCode
+(Start-Process -FilePath $exe -ArgumentList '--check-download-dir "D:\My Videos"' -Wait -PassThru -WindowStyle Hidden).ExitCode
+```
+
+将示例中的路径换成实际发行路径和已有的测试文件夹。第一项返回 0 表示中完整性，20 表示低于中完整性，21 表示无法读取，22 表示高于普通权限。第二项在指定路径创建独占的临时文件，写入、改名并清理，成功返回 0。它不访问网络，不更改下载偏好。
 
 ## 数据与隐私
 

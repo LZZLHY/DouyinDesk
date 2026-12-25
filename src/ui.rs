@@ -466,6 +466,13 @@ impl AppView {
         let local = crate::settings::app_downloads(&self.data);
         section_body
             .child(section(Glyph::FolderOpen, "下载位置"))
+            .when(crate::runtime::low(), |body| {
+                body.child(
+                    div()
+                        .text_color(rgb(ALERT))
+                        .child(crate::runtime::LOW_MESSAGE),
+                )
+            })
             .when_some(self.dir.as_ref(), |body, dir| body.child(path_label(dir)))
             .when(self.dir.is_none(), |body| {
                 body.child("首次下载时会询问保存位置，也可以现在选择。")
@@ -488,6 +495,24 @@ impl AppView {
                                 .on_click(cx.listener(|this, _, _, cx| this.open_directory(cx))),
                         )
                     }),
+            )
+            .when_some(
+                self.system_downloads
+                    .clone()
+                    .filter(|dir| self.dir.as_ref() != Some(dir)),
+                |body, dir| {
+                    body.child(
+                        Button::new("use-system-downloads")
+                            .accessibility_id("use-system-downloads")
+                            .label("使用系统下载目录")
+                            .icon(Glyph::Download)
+                            .disabled(disabled)
+                            .tooltip(dir.display().to_string())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.use_directory(dir.clone(), false, true, cx);
+                            })),
+                    )
+                },
             )
             .when(self.dir.as_ref() != Some(&local), |body| {
                 body.child(

@@ -109,7 +109,7 @@ pub fn part_file(dir: &Path) -> io::Result<NamedTempFile> {
     result.map_err(|error| code.map(io::Error::from_raw_os_error).unwrap_or(error))
 }
 
-fn check_directory(dir: &Path) -> io::Result<()> {
+pub(crate) fn check_directory(dir: &Path) -> io::Result<()> {
     if !dir.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -130,6 +130,13 @@ fn check_directory(dir: &Path) -> io::Result<()> {
 
 pub fn describe_error(error: &io::Error) -> String {
     let code = error.raw_os_error();
+    if error.kind() == io::ErrorKind::PermissionDenied && crate::runtime::low() {
+        return format!(
+            "{}（错误 {}）",
+            crate::runtime::LOW_MESSAGE,
+            code.unwrap_or(5)
+        );
+    }
     let reason = match (code, error.kind()) {
         (Some(5), _) | (_, io::ErrorKind::PermissionDenied) => "Windows 拒绝此应用写入",
         (Some(2 | 3 | 15 | 21 | 53 | 67), _) | (_, io::ErrorKind::NotFound) => {

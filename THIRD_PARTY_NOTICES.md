@@ -15,7 +15,7 @@ DouyinDesk 参考了上游通过分享链接保存作品、优先选择高画质
 | 项目与锁定版本 | 用途 | 上游许可 |
 | --- | --- | --- |
 | [GPUI](https://github.com/zed-industries/gpui) 0.3.0 | 窗口、绘制、事件及系统对话框 | Apache-2.0 |
-| [windows-rs](https://github.com/microsoft/windows-rs) 0.62.2 | Windows Shell 原生文件夹选择器、文件剪贴板及 COM 接口 | MIT 或 Apache-2.0 |
+| [windows-rs](https://github.com/microsoft/windows-rs) 0.62.2 | Windows Shell 原生文件夹选择器、文件剪贴板、COM 接口及进程完整性检查 | MIT 或 Apache-2.0 |
 | [raw-window-handle](https://github.com/rust-windowing/raw-window-handle) 0.6.2 | 将文件夹选择器与主窗口关联 | MIT、Apache-2.0 或 Zlib |
 | [GPUI Kit](https://github.com/longbridge/gpui-kit) 1.1.0，含 gpui-base、gpui-component、gpui-kit-assets 和 gpui-webview | 桌面控件、图标资源与网页子窗口 | Apache-2.0，图标另见下文 |
 | [Wry](https://github.com/tauri-apps/wry) 0.57.4 | WebView2 嵌入、网页通信与持久化上下文 | Apache-2.0 或 MIT |
@@ -29,6 +29,7 @@ DouyinDesk 参考了上游通过分享链接保存作品、优先选择高画质
 | [tempfile](https://github.com/Stebalien/tempfile) 3.27.0 | 独占临时文件及防覆盖保存 | MIT 或 Apache-2.0 |
 | [open](https://github.com/Byron/open-rs) 5.4.5 | 用系统默认应用打开文件夹、许可文件和项目主页 | MIT |
 | [winresource](https://github.com/BenjaminRi/winresource) 0.1.34 | 编译 Windows 图标及版本资源 | MIT |
+| [RustCrypto SHA-2](https://github.com/RustCrypto/hashes) 0.11.3 | 发行工具核对 EXE 和生成 SHA-256 校验文件 | MIT 或 Apache-2.0 |
 
 - 工具栏图标取自 gpui-kit-assets 随附的 [Lucide](https://lucide.dev/)（ISC），其中部分图标源自 [Feather](https://github.com/feathericons/feather)（MIT）。清单收录其 LICENSE-LUCIDE，包括 Lucide 和 Cole Bemis 的署名及许可。
 - MSVC 构建通过 webview2-com-sys 静态链接 [Microsoft.Web.WebView2 1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47) 的 WebView2Loader。Microsoft 的[许可及免责声明](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License)随文附入 [licenses/Microsoft.Web.WebView2.txt](licenses/Microsoft.Web.WebView2.txt) 和完整清单。浏览器运行时由 Windows 上单独安装的 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 提供，遵循微软相应条款。

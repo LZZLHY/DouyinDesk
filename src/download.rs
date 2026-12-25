@@ -251,6 +251,20 @@ fn progress(
     )
 }
 
+/// Check the same create / write / no-clobber rename / cleanup sequence as a
+/// download. The random basename is owned by us, never a fixed user filename.
+pub fn check_save_path(dir: &Path) -> io::Result<()> {
+    crate::settings::check_directory(dir)?;
+    let mut part = crate::settings::part_file(dir)?;
+    part.write_all(b"DouyinDesk save check")?;
+    part.flush()?;
+    let path = part.path().with_extension("mp4");
+    // Retain ownership of this exact file through the rename. A collision
+    // leaves the existing file alone and drops only our own .part.
+    let file = part.persist_noclobber(&path).map_err(|error| error.error)?;
+    NamedTempFile::from_parts(file, tempfile::TempPath::try_from_path(path)?).close()
+}
+
 fn publish(mut part: NamedTempFile, dir: &Path, stem: &str) -> io::Result<PathBuf> {
     // Atomic no-clobber promotion also protects against another app instance.
     for index in 1..=100_000 {
@@ -398,6 +412,19 @@ mod tests {
             format: Some(format.into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn release_directory_check_leaves_user_files_untouched() {
+        let dir = crate::test_dir();
+        let video = dir.path().join("DouyinDesk-example.mp4");
+        std::fs::write(&video, "retained").unwrap();
+        check_save_path(dir.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(video).unwrap(), "retained");
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+        let missing = dir.path().join("missing");
+        assert!(check_save_path(&missing).is_err());
+        assert!(!missing.exists());
     }
 
     #[test]
